@@ -13,6 +13,8 @@
  *   - sets the volume in the DAC's 0.5 dB steps (registers 65 and 66);
  *   - watches the headphone jack (headset detection, register 67) and puts insertions and
  *     removals on the chip's GPIO1 pin as INT1 (registers 48 and 51).
+ * The same driver runs the TLV320DAC3101 (SLAS666B, October 2018): its register map is the same
+ * with a second class-D speaker driver (SPR); call dac3100_set_chip() after dac3100_init().
  * No allocation, no platform headers. You provide I2C and a wait (dac3100_bus_t).
  *
  * The jack's debounce timer runs from the chip's internal oscillator: page 3 / register 16
@@ -41,10 +43,16 @@ typedef struct {
     void (*wait_ms)(void *ctx, unsigned ms);
 } dac3100_bus_t;
 
+typedef enum {
+    DAC3100_CHIP_3100 = 0, /* TLV320DAC3100: one (mono) class-D speaker driver */
+    DAC3100_CHIP_3101 = 1, /* TLV320DAC3101: two, left (SPL) and right (SPR) */
+} dac3100_chip_t;
+
 typedef struct {
     dac3100_bus_t bus;
     uint8_t addr;
     int page; /* the page selected, -1: unknown */
+    dac3100_chip_t chip;
 } dac3100_t;
 
 /* The clock dividers (§6.3.11). PLL_CLK = PLL_CLKIN x R x J / P (D = 0) =
@@ -76,6 +84,12 @@ bool dac3100_clocks(uint32_t pll_in_hz, uint32_t fs, dac3100_clocks_t *out);
 /* Checks that the chip answers and resets it (software reset, then 1 ms, §6.3.3). Call after
  * its supplies are up and its RESET pin is high. */
 int dac3100_init(dac3100_t *d, const dac3100_bus_t *bus);
+
+/* Which chip is fitted (dac3100_init() assumes the DAC3100). With the DAC3101, the speaker
+ * output drives both speakers in stereo: page 1 / registers 32 (D6: SPR on), 39 (right volume
+ * to SPR) and 43 (SPR gain and mute) as well as 32 D7, 38 and 42 (SLAS666B Tables 6-99 to
+ * 6-110). Nothing is written until dac3100_start(). */
+int dac3100_set_chip(dac3100_t *d, dac3100_chip_t chip);
 
 /* Sets the clocks for I2S 16-bit stereo at fs, the chip a slave, the PLL fed by BCLK =
  * bclk_per_frame x fs (32 for 16-bit stereo), and powers the PLL and dividers (about 10 ms

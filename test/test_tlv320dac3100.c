@@ -37,7 +37,7 @@ static int fake_i2c(void *ctx, uint8_t addr, const uint8_t *tx, size_t ntx, uint
     }
     for (size_t i = 0; i < nrx; i++) {
         uint8_t v = g_reg[g_page][(tx[0] + i) & 127];
-        if (g_page == 1 && (tx[0] == 40 || tx[0] == 42)) {
+        if (g_page == 1 && (tx[0] == 40 || tx[0] == 42 || tx[0] == 43)) {
             v |= 1; /* gains applied */
         }
         rx[i] = v;
@@ -138,7 +138,30 @@ static void test_start_stop(void)
     CHECK(g_reg[1][32] & 0x80);
     CHECK(!(g_reg[1][31] & 0xC0));
     CHECK_EQ(g_reg[1][32] & 0x7E, 0x06); /* reserved bits kept at their reset value */
+    CHECK(!(g_reg[1][32] & 0x40));       /* a DAC3100: no right driver */
+    CHECK_EQ(g_reg[1][43], 0x00);
     CHECK_EQ(dac3100_start(&d, (dac3100_out_t)7), DAC3100_E_ARG);
+}
+
+static void test_dac3101_stereo(void)
+{
+    dac3100_t d;
+    CHECK_EQ(dac3100_init(&d, &k_bus), DAC3100_OK);
+    CHECK_EQ(d.chip, DAC3100_CHIP_3100);
+    CHECK_EQ(dac3100_set_chip(&d, (dac3100_chip_t)5), DAC3100_E_ARG);
+    CHECK_EQ(dac3100_set_chip(&d, DAC3100_CHIP_3101), DAC3100_OK);
+    CHECK_EQ(dac3100_clock(&d, 48000, 32), DAC3100_OK);
+    g_writes = 0;
+    CHECK_EQ(dac3100_start(&d, DAC3100_SPEAKER), DAC3100_OK);
+    CHECK_EQ(g_reg[1][32], 0xC6);         /* SPL and SPR on, reserved bits at reset value */
+    CHECK_EQ(g_reg[1][38], 0x80);         /* left volume to SPL */
+    CHECK_EQ(g_reg[1][39], 0x80);         /* right volume to SPR */
+    CHECK_EQ(g_reg[1][42] & 0x1C, 0x0C);  /* 12 dB, not muted */
+    CHECK_EQ(g_reg[1][43] & 0x1C, 0x0C);
+    CHECK_EQ(g_reg[1][35], 0x44);         /* DAC_L and DAC_R to their own mixers: stereo */
+    CHECK(when(0, 63) > when(1, 32));     /* the drivers before the DACs */
+    CHECK_EQ(dac3100_stop(&d), DAC3100_OK);
+    CHECK_EQ(g_reg[1][32] & 0xC0, 0x00);  /* both drivers off */
 }
 
 static void test_volume_code(void)
@@ -179,5 +202,6 @@ int main(void)
     test_start_stop();
     test_volume_code();
     test_jack();
+    test_dac3101_stereo();
     TEST_MAIN_END();
 }

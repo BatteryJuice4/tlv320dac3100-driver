@@ -39,6 +39,8 @@
 #define P1_HPL       40  /* D6-D3 PGA, D2 1: not muted, D1 write 1, D0 gains applied */
 #define P1_HPR       41
 #define P1_SPK       42  /* D4-D3 gain, D2 1: not muted, D0 gains applied */
+#define P1_VOL_SPR   39  /* DAC3101 only: right volume to SPR (SLAS666B Table 6-106) */
+#define P1_SPR       43  /* DAC3101 only: SPR, as register 42 (Table 6-110) */
 /* Page 3 */
 #define P3_TIMER_CLK 16  /* D7 0: internal oscillator, D6-D0 divider (Table 6-118) */
 
@@ -164,6 +166,7 @@ int dac3100_init(dac3100_t *d, const dac3100_bus_t *bus)
     d->bus = *bus;
     d->addr = DAC3100_ADDR;
     d->page = -1;
+    d->chip = DAC3100_CHIP_3100;
     uint8_t v;
     int rc = rd(d, 0, P0_SW_RESET, &v); /* does it answer? */
     if (rc) {
@@ -245,6 +248,15 @@ static int settle(dac3100_t *d, uint8_t reg)
     return DAC3100_OK;
 }
 
+int dac3100_set_chip(dac3100_t *d, dac3100_chip_t chip)
+{
+    if (!d || (chip != DAC3100_CHIP_3100 && chip != DAC3100_CHIP_3101)) {
+        return DAC3100_E_ARG;
+    }
+    d->chip = chip;
+    return DAC3100_OK;
+}
+
 int dac3100_start(dac3100_t *d, dac3100_out_t out)
 {
     static const step_t common[] = {
@@ -264,6 +276,13 @@ int dac3100_start(dac3100_t *d, dac3100_out_t out)
         {1, P1_SPK_AMP, 0x86}, /* class-D on */
         {1, P1_VOL_SPK, 0x80},
     };
+    static const step_t spk2[] = { /* DAC3101: both drivers (reserved D5-D1 kept at 00011) */
+        {1, P1_SPK, 0x0C},
+        {1, P1_SPR, 0x0C},
+        {1, P1_SPK_AMP, 0xC6}, /* SPL and SPR on */
+        {1, P1_VOL_SPK, 0x80},
+        {1, P1_VOL_SPR, 0x80},
+    };
     if (out != DAC3100_SPEAKER && out != DAC3100_HEADPHONES) {
         return DAC3100_E_ARG;
     }
@@ -271,6 +290,10 @@ int dac3100_start(dac3100_t *d, dac3100_out_t out)
     if (!rc && out == DAC3100_HEADPHONES) {
         rc = run(d, hp, sizeof(hp) / sizeof(hp[0]));
         rc = rc ? rc : settle(d, P1_HPL);
+    } else if (!rc && d->chip == DAC3100_CHIP_3101) {
+        rc = run(d, spk2, sizeof(spk2) / sizeof(spk2[0]));
+        rc = rc ? rc : settle(d, P1_SPK);
+        rc = rc ? rc : settle(d, P1_SPR);
     } else if (!rc) {
         rc = run(d, spk, sizeof(spk) / sizeof(spk[0]));
         rc = rc ? rc : settle(d, P1_SPK);

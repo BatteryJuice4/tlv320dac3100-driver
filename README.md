@@ -9,6 +9,9 @@ set up over I2C and fed 16-bit I2S. Written from TI's datasheet SLAS671C (Januar
 - **Power-up and power-down in the datasheet's order**: clocks, output drivers, DACs, then
   unmute; mute, drivers and DACs off, the PLL last.
 - **Headphones or speaker**, volume in 0.5 dB steps (0..100 %, 0 mutes).
+- **Also the TLV320DAC3101** (SLAS666B), the same chip with **stereo** class-D speaker
+  amplifiers: call `dac3100_set_chip(&d, DAC3100_CHIP_3101)` after `dac3100_init()` and the
+  speaker output drives both speakers.
 - **Jack detection** with insertions and removals as a pulse on GPIO1 (INT1); the debounce
   timer runs from the chip's own oscillator, so it works without an MCLK.
 - No platform code and no allocation: you give it an I2C call and a wait
